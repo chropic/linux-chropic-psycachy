@@ -1,0 +1,42 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-2.0-or-later
+set -eu
+
+grub_has_dtb() {
+    awk -v dtb="dtb-$release" \
+        '$1 == "devicetree" && ($2 == "/boot/" dtb || $2 == "/" dtb) {found=1}
+         END {exit !found}' /boot/grub/grub.cfg
+}
+
+release=${1:-}
+case "$release" in
+    ''|*[!A-Za-z0-9._+-]*) ;;
+    *)
+        source=/usr/lib/linux-image-$release/qcom/x1p42100-microsoft-sp12in.dtb
+        dest=/boot/dtb-$release
+        if [ -f "$source" ]; then
+            if [ -e "$dest" ] || [ -L "$dest" ]; then
+                if [ -L "$dest" ] || [ ! -f "$dest" ]; then
+                    printf 'Unsafe SP12 DTB destination: %s\n' "$dest" >&2
+                    exit 1
+                fi
+            fi
+            if ! cmp -s -- "$source" "$dest"; then
+                tmp=$(mktemp "$dest.XXXXXX")
+                trap 'rm -f -- "$tmp"' EXIT
+                install -m 0644 -- "$source" "$tmp"
+                mv -fT -- "$tmp" "$dest"
+            fi
+            # Ubuntu's regular GRUB hook may have run before the versioned DTB existed.
+            if ! grub_has_dtb; then
+                update-grub
+                if ! grub_has_dtb; then
+                    printf 'GRUB does not reference the versioned SP12 DTB: %s\n' "$dest" >&2
+                    exit 1
+                fi
+            fi
+        fi
+        ;;
+esac
+
+exec /usr/local/sbin/sp12-sync-boot

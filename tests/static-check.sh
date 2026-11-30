@@ -21,6 +21,12 @@ python3 tests/test_config_diff.py
 python3 tests/test_archive_packages.py
 python3 tests/test_iso_late_logging.py
 python3 tests/test_iso_select_disk.py
+python3 tests/test_deb_dependencies.py
+python3 tests/test_arm64_header_gdb_normalization.py
+python3 tests/test_sp121_boot_sync_installer.py
+python3 tests/test_sp121_fallback_installer.py
+python3 tests/test_sp121_grub_guard_installer.py
+python3 tests/test_sp121_target_inspection.py
 bash tests/mokutil-check-test.sh
 report=$(mktemp "${TMPDIR:-/tmp}/psycachy-static-config.XXXXXX")
 trap 'rm -f "$report"' EXIT

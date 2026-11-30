@@ -1,7 +1,7 @@
 version: 1
 early-commands:
   - [bash, /cdrom/psycachy/offline-install.sh]
-  - [python3, /cdrom/psycachy/select-disk.py]
+  - [python3, /cdrom/psycachy/select-disk.py, --legacy-amd64]
 interactive-sections:
   - '*'
 refresh-installer:

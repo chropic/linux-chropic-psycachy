@@ -8,6 +8,22 @@ CPU. A user reports successful regular use on a physical system; individual
 hardware and recovery checks remain unverified. Review the installer guide and
 keep a working recovery option before testing.
 
+## Surface Pro 12 (ARM64)
+
+`master` carries the SP12 installer, live-image builder, package audits, and
+boot and recovery helpers. Use `PSYCACHY_ARM64_KERNEL_PIN` with
+`iso/build-arm64.sh`, or `--kernel-pin` with `iso/build-sp12-live`. These tools
+require separately obtained, matching ARM64 kernel packages. Peripheral-pinned
+installers also require a prebuilt offline package repository. The root package
+builder above remains the legacy x86-64 entry point.
+
+The ARM64 installer is experimental. It uses Btrfs inside passphrase-encrypted
+LUKS2 with separate EFI and `/boot` partitions. Hardware-key enrollment and
+early-boot support are post-install work; keep the passphrase for recovery.
+Offline installation, both boot paths, and camera and other device functions
+still need SP12 qualification. Private kernel patch sets, firmware, support
+pins, captures, and build artifacts are kept outside this public repository.
+
 ## Documentation
 
 - [Contributing and agent workflow](CONTRIBUTING.md)

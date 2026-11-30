@@ -1,0 +1,2 @@
+# Installed from the kernel identity selected by the ARM64 installer.
+# The installer writes KVER and DTB from the verified package release.

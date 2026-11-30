@@ -1,0 +1,16 @@
+version: 1
+early-commands:
+  - [python3, /cdrom/psycachy/select-disk.py, --arm64]
+interactive-sections:
+  - '*'
+refresh-installer:
+  update: false
+source:
+  id: ubuntu-desktop
+apt:
+  fallback: offline-install
+  geoip: false
+late-commands:
+  - [bash, /cdrom/psycachy/install-arm64-target.sh]
+error-commands:
+  - [bash, -c, "rm -f -- /run/psycachy-luks-key"]

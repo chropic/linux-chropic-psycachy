@@ -1,4 +1,7 @@
 /output/
+/.local-work/
+/config/arm64-iso-kernel.json
+/config/sp121-live-support.json
 /work/
 *.deb
 *.buildinfo
