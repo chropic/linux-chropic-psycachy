@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Verify the exact kernel packages validated in docs/VALIDATION.md.
+# Verify the exact historical AMD64 kernel packages; see docs/LEGACY-AMD64.md.
 set -Eeuo pipefail
 
 if (( $# != 1 )); then

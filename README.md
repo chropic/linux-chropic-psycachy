@@ -1,68 +1,23 @@
 # PsyCachy
 
-PsyCachy builds an Ubuntu 26.10 desktop installer and custom x86-64 kernel
-from CachyOS 7.3.1-1. The installer is **experimental**: candidate v13 passed
-offline and Secure Boot VM tests, but has not been tested on the target PC.
-Kernel packages use the build computer's CPU settings and require a compatible
-CPU. A user reports successful regular use on a physical system; individual
-hardware and recovery checks remain unverified. Review the installer guide and
-keep a working recovery option before testing.
+PsyCachy provides experimental Ubuntu 26.10 installer and recovery tooling
+for the Surface Pro 12 (ARM64). The target layout is a dedicated Linux disk
+with Btrfs inside LUKS2, separate unencrypted EFI and `/boot` partitions,
+and a passphrase for boot and recovery. FIDO2 `hmac-secret` unlock is planned
+as an optional post-install step and is not qualified.
 
-## Surface Pro 12 (ARM64)
+**Release status: on hold.** Source checks pass; the encrypted installer,
+recovery path, and hardware functions still need qualification together on
+an exact candidate. On-device testing is paused. There is no public SP12
+kernel package or installer ISO in this repository.
 
-`master` carries the SP12 installer, live-image builder, package audits, and
-boot and recovery helpers. Use `PSYCACHY_ARM64_KERNEL_PIN` with
-`iso/build-arm64.sh`, or `--kernel-pin` with `iso/build-sp12-live`. These tools
-require separately obtained, matching ARM64 kernel packages. Peripheral-pinned
-installers also require a prebuilt offline package repository. The root package
-builder above remains the legacy x86-64 entry point.
+- [Build an SP12 test image](docs/INSTALLER.md)
+- [Qualify SP12 and prepare a public release](docs/TESTING.md)
+- [Contribute and verify a change](CONTRIBUTING.md)
+- [Legacy AMD64 build and evidence](docs/LEGACY-AMD64.md)
 
-The ARM64 installer is experimental. It uses Btrfs inside passphrase-encrypted
-LUKS2 with separate EFI and `/boot` partitions. Hardware-key enrollment and
-early-boot support are post-install work; keep the passphrase for recovery.
-Offline installation, both boot paths, and camera and other device functions
-still need SP12 qualification. Private kernel patch sets, firmware, support
-pins, captures, and build artifacts are kept outside this public repository.
-
-## Documentation
-
-- [Contributing and agent workflow](CONTRIBUTING.md)
-- [Updating the kernel and Ubuntu](UPDATING.md)
-- [Installer build and VM workflow](docs/INSTALLER.md)
-- [Test results and limitations](docs/VALIDATION.md)
-- [Build and test commands](docs/TESTING.md)
-- [Manual package installation and recovery](docs/INSTALL-HARDWARE.md)
-- [Kernel configuration](docs/CONFIGURATION.md) and [patch audit](docs/PATCH-AUDIT.md)
-- [Source provenance](config/cachyos-7.3-provenance.txt)
-
-## Repository layout
-
-- `build.sh`: kernel package builder.
-- `config/`: kernel configuration, source provenance, and patches.
-- `iso/`: installer creation and installation scripts.
-- `tools/`: build dependencies, Secure Boot, and diagnostics helpers.
-- `tests/`: automated checks and disposable VM helpers.
-- `docs/`: installation, configuration, and validation guides.
-
-## Build kernel packages
-
-On Ubuntu 26.10 amd64 with `universe` enabled, run from the repository root:
-
-```bash
-bash tools/ubuntu-26.10.sh
-bash tests/static-check.sh
-bash build.sh --prepare-only --output-dir output/prepare
-bash build.sh --jobs 4 --output-dir output/packages
-```
-
-The bootstrap installs the [dependency list](tools/ubuntu-26.10-packages.txt).
-Preparation verifies source and configuration; the final command builds an
-image and matching headers, with logs, metadata, and checksums in `output/`.
-The builder does not install the kernel. It uses the build computer's CPU
-settings, Clang ThinLTO, O2, and EEVDF. Linux 7.3 disables Rust support for
-this ThinLTO and BTF configuration. See the configuration notes before
-installing packages on another CPU.
-
-`output/` and local WSL VM and ISO artifacts are ignored by Git and can contain
-valuable build inputs. Preserve them unless the user explicitly asks to remove
-them. Never treat VM success as physical hardware validation.
+`master` is the source of truth for public tooling. `iso/` contains the
+image builders, [`targets/sp121-arm64/`](targets/sp121-arm64/) the boot and
+recovery helpers, and `tools/` and `tests/` the package audits and checks.
+The ARM64 builders require matching kernel packages and locally supplied
+artifact pins. The root `build.sh` is the legacy AMD64 kernel builder.
