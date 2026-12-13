@@ -96,7 +96,7 @@ class TargetInspectionTests(unittest.TestCase):
     def test_rejects_non_arm64_target(self):
         self.os_release.write_text('ID=ubuntu\nVERSION_ID="26.10"\n')
         self.os_release.parent.joinpath("../var/lib/dpkg/status").resolve().write_text(
-            "Package: dpkg\nStatus: install ok installed\nArchitecture: amd64\n"
+            "Package: dpkg\nStatus: install ok installed\nArchitecture: armhf\n"
             "Version: 1.22\nDescription: test fixture\n"
         )
         result = self.run_inspect()

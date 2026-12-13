@@ -16,13 +16,6 @@ SPEC.loader.exec_module(SELECT)
 
 
 class DiskSelectionTest(unittest.TestCase):
-    def test_legacy_amd64_confirmed_disk_needs_no_activation_pin(self):
-        disk = {"path": "/dev/test", "model": "Test", "serial": "disk-123", "size": 64000000000}
-        with mock.patch.object(SELECT, "dialog", side_effect=[(0, disk["path"]), (0, "ERASE")]), \
-                mock.patch.object(SELECT, "write_activation_mode") as write:
-            self.assertEqual(SELECT.choose_disk([], [disk], legacy_amd64=True), disk)
-        write.assert_not_called()
-
     def test_filters_unsafe_disks(self):
         disks = [
             {"path": "/dev/good", "serial": "good-123", "ro": False, "mounted": False},
@@ -93,27 +86,25 @@ class DiskSelectionTest(unittest.TestCase):
                 SELECT.choose_disk([], [disk])
             write.assert_not_called()
 
-    def test_main_keeps_storage_and_replacement_pins_architecture_specific(self):
+    def test_main_uses_the_sp12_encrypted_storage_and_pin(self):
         disk = {"path": "/dev/test", "model": "Test", "serial": "test-123",
                 "size": 64000000000}
-        for arm64, pin in ((False, SELECT.AMD64_KERNEL_PIN), (True, SELECT.ARM64_KERNEL_PIN)):
-            with self.subTest(arm64=arm64), \
-                    mock.patch.object(SELECT.os, "geteuid", return_value=0), \
-                    mock.patch.object(SELECT.Path, "is_dir", return_value=True), \
-                    mock.patch.object(SELECT.subprocess, "run"), \
-                    mock.patch.object(SELECT.shutil, "which", return_value="/usr/bin/tool"), \
-                    mock.patch.object(SELECT, "discover", side_effect=[[disk], [disk]]), \
-                    mock.patch.object(SELECT, "desktop_command", return_value=[]), \
-                    mock.patch.object(SELECT.time, "sleep"), \
-                    mock.patch.object(SELECT, "choose_disk", return_value=disk) as choose, \
-                    mock.patch.object(SELECT, "write_luks_key", return_value=SELECT.LUKS_KEY_FILE) as key, \
-                    mock.patch.object(SELECT, "configure") as configure:
-                SELECT.main(arm64=arm64)
-            choose.assert_called_once_with([], [disk], pin, backup_root=SELECT.ARM64_HELPER_DIR,
-                                          encrypted=arm64)
-            self.assertEqual(key.call_count, int(arm64))
-            configure.assert_called_once_with(Path("/autoinstall.yaml"), "test-123",
-                                              SELECT.LUKS_KEY_FILE if arm64 else None)
+        with mock.patch.object(SELECT.os, "geteuid", return_value=0), \
+                mock.patch.object(SELECT.Path, "is_dir", return_value=True), \
+                mock.patch.object(SELECT.subprocess, "run"), \
+                mock.patch.object(SELECT.shutil, "which", return_value="/usr/bin/tool"), \
+                mock.patch.object(SELECT, "discover", side_effect=[[disk], [disk]]), \
+                mock.patch.object(SELECT, "desktop_command", return_value=[]), \
+                mock.patch.object(SELECT.time, "sleep"), \
+                mock.patch.object(SELECT, "choose_disk", return_value=disk) as choose, \
+                mock.patch.object(SELECT, "write_luks_key", return_value=SELECT.LUKS_KEY_FILE) as key, \
+                mock.patch.object(SELECT, "configure") as configure:
+            SELECT.main()
+        choose.assert_called_once_with([], [disk], SELECT.ARM64_KERNEL_PIN,
+                                      backup_root=SELECT.ARM64_HELPER_DIR)
+        key.assert_called_once()
+        configure.assert_called_once_with(Path("/autoinstall.yaml"), "test-123",
+                                          SELECT.LUKS_KEY_FILE)
 
     def test_mode_record_is_root_owned_private_and_not_overwritable(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -210,15 +201,14 @@ class DiskSelectionTest(unittest.TestCase):
             original = {"version": 1, "source": {"id": "ubuntu-desktop"},
                         "early-commands": [["true"]], "interactive-sections": ["*"]}
             config.write_text(yaml.safe_dump(original))
-            SELECT.configure(config, "disk-123")
-            self.assertEqual(yaml.safe_load(config.read_text())["storage"],
-                             {"layout": {"name": "direct", "match": {"serial": "disk-123"}}})
             SELECT.configure(config, "disk-123", Path("/run/psycachy-luks-key"))
             result = yaml.safe_load(config.read_text())
             self.assertEqual(result["storage"]["version"], 1)
             storage = result["storage"]["config"]
             self.assertEqual(storage[0]["serial"], "disk-123")
             self.assertEqual(storage[0]["wipe"], "superblock-recursive")
+            self.assertNotIn("grub_device", storage[0])
+            self.assertTrue(storage[1]["grub_device"])
             self.assertEqual(storage[6]["type"], "dm_crypt")
             self.assertEqual(storage[6]["keyfile"], str(SELECT.LUKS_KEY_FILE))
             self.assertEqual(storage[7]["fstype"], "btrfs")
@@ -229,12 +219,12 @@ class DiskSelectionTest(unittest.TestCase):
             self.assertEqual(result["early-commands"], original["early-commands"])
             before = config.read_bytes()
             with self.assertRaises(ValueError):
-                SELECT.configure(config, "disk*")
+                SELECT.configure(config, "disk*", Path("/run/psycachy-luks-key"))
             self.assertEqual(config.read_bytes(), before)
             link = Path(directory) / "link.yaml"
             link.symlink_to(config)
             with self.assertRaises(ValueError):
-                SELECT.configure(link, "disk-123")
+                SELECT.configure(link, "disk-123", Path("/run/psycachy-luks-key"))
 
 
 if __name__ == "__main__":

@@ -26,8 +26,6 @@ root_uuid=$(findmnt -n -o UUID /)
 [[ $root_uuid =~ ^[[:xdigit:]-]+$ && " $cmdline " == *" root=UUID=$root_uuid "* ]]
 [[ " $cmdline " == *" cma=128M "* ]]
 fdtget -t s "$dtb" / compatible | grep -qw 'microsoft,surface-pro-12in'
-lsinitrd -m "$initrd" | grep -Fx fido2
-
 work=$(mktemp -d -- "$(dirname -- "$output")/.sp12-uki.XXXXXX")
 trap 'rm -f -- "$work"/{unsigned.efi,signed.efi}; rmdir -- "$work"' EXIT
 ukify build --stub=/usr/lib/systemd/boot/efi/linuxaa64.efi.stub \

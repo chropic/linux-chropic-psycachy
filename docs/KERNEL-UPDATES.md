@@ -44,8 +44,8 @@ signatures have different roles: the package builder supplies the candidate,
 and the device owner signs the bootable image.
 
 After installing a verified candidate kernel **alongside** the working kernel,
-ensure `/boot` has its matching kernel, FIDO2-capable initramfs and Surface
-DTB. Install Ubuntu's `systemd-ukify`, `systemd-boot-efi`, `sbsigntool`,
+ensure `/boot` has its matching kernel, initramfs and Surface DTB. Install
+Ubuntu's `systemd-ukify`, `systemd-boot-efi`, `sbsigntool`,
 `device-tree-compiler` and `mokutil` if needed. From the working SP12:
 
 ```sh

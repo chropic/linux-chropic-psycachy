@@ -36,7 +36,6 @@ installing anything:
 
 ```sh
 bash tests/static-check.sh
-bash build.sh --dry-run
 ```
 
 For the SP12 kernel-package workflow, use the exact Ubuntu 26.10 ARM64 builder

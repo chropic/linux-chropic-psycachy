@@ -39,12 +39,11 @@ SECUREBOOT_KEY_DIR = pathlib.Path("/var/lib/psycachy/secureboot")
 KERNEL_SIGNING_CERT = SECUREBOOT_KEY_DIR / "kernel.pem"
 MODULE_SIGNING_CERT = SECUREBOOT_KEY_DIR / "module.der"
 LOCAL_IDENTITY_PATH = pathlib.Path("/var/lib/psycachy/activation-identity.json")
-PIN_PATH = pathlib.Path("/var/lib/psycachy/amd64-kernel-pin.json")
+PIN_PATH = pathlib.Path("/var/lib/psycachy/arm64-kernel-pin.json")
 PACKAGE_DIR = pathlib.Path("/var/lib/psycachy/candidate-packages")
 FALLBACK_RELEASE_PATH = pathlib.Path("/var/lib/psycachy/fallback-release")
 ATTESTATION_DIR = pathlib.Path("/var/lib/psycachy/attestations")
 ACTIVATION_MODE_PATH = pathlib.Path("/var/lib/psycachy/activation-mode.json")
-NVIDIA_PACKAGE_IDENTITY_PATH = pathlib.Path("/var/lib/psycachy/nvidia-package-identity.json")
 BOOT_DIR = pathlib.Path("/boot")
 MODULES_DIR = pathlib.Path("/lib/modules")
 GRUB_CFG_PATH = pathlib.Path("/boot/grub/grub.cfg")
@@ -79,7 +78,7 @@ def read_pin(path: pathlib.Path) -> dict:
                  or pin.get("source_archive_signer_trust")
                  != "not-independently-established")):
         raise TrialError("Private local-test kernel pin lacks its candidate or trust status")
-    if pin.get("architecture") not in {"amd64", "arm64"}:
+    if pin.get("architecture") != "arm64":
         raise TrialError("The kernel pin has an unsupported architecture")
     release = pin.get("kernel_release")
     version = pin.get("debian_version")
@@ -366,10 +365,7 @@ def verify_displaced_backup(path: pathlib.Path, pin: dict, *,
                 raise TrialError("Displaced-payload backup lacks its content member map")
             required = {"image_deb", "headers_deb", "vmlinuz", "initrd", "kernel_config",
                         "system_map", "modules_tree", "headers_tree", "signed_payload"}
-            if pin["architecture"] == "amd64":
-                required.add("grub_config")
-            if pin["architecture"] == "arm64":
-                required.update({"dtb", "esp_payloads", "boot_config"})
+            required.update({"dtb", "esp_payloads", "boot_config"})
             verified_entries, verified_paths = _archive_payloads(
                 archive, payloads, archive_members, required
             )
@@ -587,37 +583,6 @@ def installed_package(name: str) -> tuple[str, str]:
     if len(fields) != 2 or not fields[0].startswith("ii"):
         raise TrialError(f"Required package is not fully installed: {name}")
     return fields[0], fields[1]
-
-
-def installed_nvidia_package_identity(path: pathlib.Path = NVIDIA_PACKAGE_IDENTITY_PATH) -> dict:
-    if path.is_symlink() or not path.is_file() or path.stat().st_uid != 0 or path.stat().st_mode & 0o077:
-        raise TrialError("Verified local NVIDIA package identity is missing or unsafe")
-    try:
-        identity = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError) as exc:
-        raise TrialError(f"Cannot read local NVIDIA package identity: {exc}") from exc
-    packages = identity.get("packages")
-    if identity.get("schema_version") != 1 or identity.get("architecture") != "amd64" or not isinstance(packages, list) or len(packages) != 2:
-        raise TrialError("Local NVIDIA package identity has an unsupported schema")
-    names = {item.get("name") for item in packages if isinstance(item, dict)}
-    if len(names) != 2:
-        raise TrialError("Local NVIDIA package identity has duplicate package names")
-    drivers = [name for name in names if re.fullmatch(r"nvidia-driver-[A-Za-z0-9.+-]+-open", str(name))]
-    dkms = [name for name in names if re.fullmatch(r"nvidia-dkms-[A-Za-z0-9.+-]+-open", str(name))]
-    if len(drivers) != 1 or len(dkms) != 1 or drivers[0].removeprefix("nvidia-driver-") != dkms[0].removeprefix("nvidia-dkms-"):
-        raise TrialError("Local NVIDIA package identity is not one matching driver/DKMS pair")
-    for item in packages:
-        name, version = item.get("name"), item.get("version")
-        if (not isinstance(version, str) or not re.fullmatch(r"[A-Za-z0-9.+:~_-]+", version)
-                or not isinstance(item.get("filename"), str)
-                or pathlib.PurePosixPath(item["filename"]).name != item["filename"]
-                or not re.fullmatch(r"[0-9a-f]{64}", str(item.get("sha256", "")))):
-            raise TrialError("Local NVIDIA package identity contains invalid package fields")
-        result = command(["dpkg-query", "-W", "-f=${db:Status-Abbrev} ${Version} ${Architecture}", name], allow_failure=True)
-        fields = result.stdout.strip().split()
-        if result.returncode or len(fields) != 3 or not fields[0].startswith("ii") or fields[1] != version or fields[2] != "amd64":
-            raise TrialError(f"Installed NVIDIA package does not match its verified local identity: {name}")
-    return identity
 
 
 def require_clean_packages() -> None:
@@ -1110,9 +1075,6 @@ def verify_candidate_integrity(state: dict, *, runtime: bool) -> None:
             raise TrialError(f"Candidate package version changed during the trial: {package}")
     if kernel_payload_identity(release, state["architecture"]) != state["candidate_payload_hashes"]:
         raise TrialError("Candidate kernel payload changed during the trial")
-    if (_sha256_file(NVIDIA_PACKAGE_IDENTITY_PATH) != state.get("nvidia_package_identity_sha256")
-            or installed_nvidia_package_identity() != state.get("nvidia_package_identity")):
-        raise TrialError("Verified NVIDIA package identity changed during the trial")
     if state.get("secure_boot_mode") == "enabled":
         current = secure_boot_state()
         if current != "enabled":
@@ -1194,7 +1156,6 @@ def prepare_locked(args, state_file: pathlib.Path) -> dict:
     if args.first_install != (activation_mode["mode"] == "first-install"):
         raise TrialError("Prepare mode does not match the explicit pre-erase activation decision")
     package_identity = verify_package_directory(pin, args.packages.resolve())
-    nvidia_package_identity = installed_nvidia_package_identity()
     if args.first_install:
         if args.backup_manifest or args.backup_manifest_sha256 or args.approved_backup_volume_id:
             raise TrialError("First-install mode cannot be combined with backup options")
@@ -1277,8 +1238,6 @@ def prepare_locked(args, state_file: pathlib.Path) -> dict:
         "efi_mount": esp_mount,
         "boot_id": pathlib.Path("/proc/sys/kernel/random/boot_id").read_text(encoding="ascii").strip(),
         "packages": package_identity["packages"],
-        "nvidia_package_identity": nvidia_package_identity,
-        "nvidia_package_identity_sha256": _sha256_file(NVIDIA_PACKAGE_IDENTITY_PATH),
         "candidate_payload_hashes": candidate_payloads,
         "displaced_backup": displaced_backup,
         "installation_mode": "first-install" if args.first_install else "replacement",
@@ -1501,7 +1460,7 @@ def acknowledge_locked(state_file: pathlib.Path) -> dict:
 ATTESTATION_GATES = {
     "candidate_boot_and_userspace",
     "secure_boot_and_module_trust",
-    "nvidia_driver_and_gpu",
+    "graphics_and_display",
     "fallback_and_recovery",
 }
 
