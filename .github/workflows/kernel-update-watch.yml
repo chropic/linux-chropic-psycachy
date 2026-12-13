@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: GPL-2.0-only
+name: Kernel update discovery
+
+on:
+  schedule:
+    - cron: "17 8 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.x"
+      - name: Test report parsing and release comparison
+        run: |
+          python3 tests/test_kernel_update_watch.py
+          python3 tests/test_replay_sp12_patches.py
+      - name: Collect public update signals
+        run: python3 tools/kernel_update_watch.py --output kernel-update-watch.md
+      - name: Add report to this run's summary
+        run: cat kernel-update-watch.md >> "$GITHUB_STEP_SUMMARY"
+
+  replay:
+    if: ${{ vars.SP12_REPLAY_MANIFEST != '' && vars.SP12_CACHYOS_SIGNER_FINGERPRINT != '' }}
+    runs-on: ubuntu-latest
+    env:
+      MANIFEST: ${{ vars.SP12_REPLAY_MANIFEST }}
+      SIGNER: ${{ vars.SP12_CACHYOS_SIGNER_FINGERPRINT }}
+      TESTED_TAG: ${{ vars.SP12_TESTED_CACHYOS_TAG }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Authenticate newest CachyOS source and replay the reviewed series
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ $SIGNER =~ ^[A-F0-9]{40}$ ]]
+          git ls-files --error-unmatch -- "$MANIFEST" >/dev/null
+          tag=$(PYTHONPATH=tools python3 -c 'import kernel_update_watch as w; print(w.latest_cachyos_release(w.fetch_json(w.CACHYOS_RELEASES))["tag"])')
+          [[ $tag =~ ^cachyos-[0-9][A-Za-z0-9.+_-]*$ ]]
+          if [[ $tag == "$TESTED_TAG" ]]; then
+            echo "No new CachyOS tag: $tag" >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          work=$(mktemp -d "$RUNNER_TEMP/sp12-replay.XXXXXX")
+          url="https://github.com/CachyOS/linux/releases/download/$tag/$tag.tar.gz"
+          curl -fsSL --retry 3 "$url" -o "$work/$tag.tar.gz"
+          curl -fsSL --retry 3 "$url.asc" -o "$work/$tag.tar.gz.asc"
+          curl -fsSL --get --data-urlencode op=get --data-urlencode "search=0x$SIGNER" \
+            https://keyserver.ubuntu.com/pks/lookup -o "$work/signer.asc"
+          gpg --batch --dearmor --output "$work/signer.gpg" "$work/signer.asc"
+          gpgv --keyring "$work/signer.gpg" --status-fd 1 "$work/$tag.tar.gz.asc" "$work/$tag.tar.gz" > "$work/signature.txt"
+          awk -v signer="$SIGNER" '$2 == "VALIDSIG" && $3 == signer { valid=1 } END { exit !valid }' "$work/signature.txt"
+          {
+            printf '### Authenticated patch replay: `%s`\n\n```text\n' "$tag"
+            (cd "$work"; sha256sum "$tag.tar.gz" "$tag.tar.gz.asc")
+          } >> "$GITHUB_STEP_SUMMARY"
+          trap 'printf "```\n" >> "$GITHUB_STEP_SUMMARY"' EXIT
+          tar -xzf "$work/$tag.tar.gz" -C "$work"
+          test -f "$work/$tag/Makefile"
+          python3 tools/replay_sp12_patches.py "$MANIFEST" "$work/$tag" 2>&1 | tee -a "$GITHUB_STEP_SUMMARY"
