@@ -1,6 +1,6 @@
 version: 1
 early-commands:
-  - [python3, /cdrom/psycachy/select-disk.py, --arm64]
+  - [python3, /cdrom/psycachy/select-disk.py]
 interactive-sections:
   - '*'
 refresh-installer:

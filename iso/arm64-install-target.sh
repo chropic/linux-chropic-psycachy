@@ -31,7 +31,7 @@ root_device=${root_source%%\[*}
   die 'target root is not Btrfs on the encrypted cryptroot mapping'
 crypt_status=$(LC_ALL=C cryptsetup status cryptroot) || die 'the encrypted root mapping is not open'
 grep -Eq '^[[:space:]]*type:[[:space:]]+LUKS2[[:space:]]*$' <<< "$crypt_status" || \
-  die 'target root must use LUKS2 for future FIDO2 enrollment'
+  die 'target root must use LUKS2'
 [[ $(findmnt -n -o FSTYPE --mountpoint "$target/boot") == ext4 ]] || \
   die 'target /boot is not the expected unencrypted ext4 filesystem'
 [[ $(findmnt -n -o FSTYPE --mountpoint "$target/boot/efi") == vfat ]] || \
@@ -139,8 +139,8 @@ cryptsetup_status=$(dpkg-query --root="$target" -W \
   -f='${db:Status-Status}' cryptsetup-initramfs 2>/dev/null || true)
 [[ $cryptsetup_status == installed ]] || die 'cryptsetup-initramfs is not installed in the target'
 curtin in-target --target="$target" -- update-initramfs -u -k all
-initrd_files=$(curtin in-target --target="$target" -- lsinitramfs "/boot/initrd.img-$release")
-grep -Eq '(^|/)cryptroot/crypttab$' <<< "$initrd_files" || \
+initrd_files=$(curtin in-target --target="$target" -- lsinitrd "/boot/initrd.img-$release")
+grep -Eq '(^|[[:space:]/])etc/crypttab$' <<< "$initrd_files" || \
   die 'candidate initramfs has no cryptroot configuration'
 grep -Eq '(^|/)kernel/fs/btrfs/btrfs\.ko([.]|$)' <<< "$initrd_files" || \
   die 'candidate initramfs has no Btrfs kernel module'
@@ -226,8 +226,20 @@ done
 
 # Curtin may install the kernel packages without leaving a GRUB menu that
 # lists the new candidate. Regenerate the target menu after all kernel and
-# initramfs payloads are present, then require both r2 and Ubuntu fallback
-# entries before reporting a successful install.
+# initramfs payloads are present, then require both the SP12 candidate and an
+# Ubuntu fallback entry before reporting a successful install.
+grub_defaults=$target/etc/default/grub.d
+grub_cma=$grub_defaults/99-psycachy-cma.cfg
+grub_cma_line='GRUB_CMDLINE_LINUX_DEFAULT="${GRUB_CMDLINE_LINUX_DEFAULT:+$GRUB_CMDLINE_LINUX_DEFAULT }cma=128M"'
+[[ -d $grub_defaults && ! -L $grub_defaults ]] || die 'target GRUB defaults directory is missing or unsafe'
+if [[ -e $grub_cma || -L $grub_cma ]]; then
+  [[ -f $grub_cma && ! -L $grub_cma ]] || die 'target SP12 CMA GRUB drop-in is unsafe'
+  cmp -s <(printf '%s\n' "$grub_cma_line") "$grub_cma" || \
+    die 'target SP12 CMA GRUB drop-in has unexpected content'
+else
+  printf '%s\n' "$grub_cma_line" > "$grub_cma"
+  chmod 0644 "$grub_cma"
+fi
 curtin in-target --target="$target" -- update-grub
 grub_cfg=$target/boot/grub/grub.cfg
 [[ -f $grub_cfg && ! -L $grub_cfg ]] || die 'target GRUB configuration is missing after update-grub'

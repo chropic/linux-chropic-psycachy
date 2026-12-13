@@ -14,7 +14,7 @@ class DebianDependencyTests(unittest.TestCase):
         field = "notkmod, linux-basex (>= 1), linux-headers-7.3 (= 7.3.1-1)"
         self.assertEqual(
             ["kmod", "linux-base"],
-            MODULE.missing_dependencies(field, ["kmod", "linux-base"], "amd64"),
+            MODULE.missing_dependencies(field, ["kmod", "linux-base"], "arm64"),
         )
 
     def test_parses_arch_qualified_versioned_alternatives_and_continuations(self):
@@ -28,9 +28,9 @@ class DebianDependencyTests(unittest.TestCase):
         )
 
     def test_architecture_qualified_dependencies_must_match_native_target(self):
-        self.assertEqual([], MODULE.missing_dependencies("kmod:amd64, linux-base:native", ["kmod", "linux-base"], "amd64"))
-        self.assertEqual(["kmod"], MODULE.missing_dependencies("kmod:arm64, linux-base", ["kmod", "linux-base"], "amd64"))
-        self.assertEqual(["kmod"], MODULE.missing_dependencies("kmod:any, linux-base", ["kmod", "linux-base"], "amd64"))
+        self.assertEqual([], MODULE.missing_dependencies("kmod:arm64, linux-base:native", ["kmod", "linux-base"], "arm64"))
+        self.assertEqual(["kmod"], MODULE.missing_dependencies("kmod:armhf, linux-base", ["kmod", "linux-base"], "arm64"))
+        self.assertEqual(["kmod"], MODULE.missing_dependencies("kmod:any, linux-base", ["kmod", "linux-base"], "arm64"))
 
     def test_alternatives_do_not_satisfy_mandatory_dependency_checks(self):
         self.assertEqual(
@@ -38,38 +38,38 @@ class DebianDependencyTests(unittest.TestCase):
             MODULE.missing_dependencies(
                 "kmod | linux-base, linux-headers-7.3 (= 7.3.5-1)",
                 ["kmod", "linux-base"],
-                "amd64",
+                "arm64",
             ),
         )
         self.assertEqual(
             ["kmod"],
-            MODULE.missing_dependencies("kmod | notkmod, linux-base", ["kmod", "linux-base"], "amd64"),
+            MODULE.missing_dependencies("kmod | notkmod, linux-base", ["kmod", "linux-base"], "arm64"),
         )
 
     def test_architecture_restrictions_are_evaluated_for_each_target(self):
         required = ["kmod", "linux-base"]
         self.assertEqual(
             ["kmod"],
-            MODULE.missing_dependencies("kmod [arm64], linux-base", required, "amd64"),
+            MODULE.missing_dependencies("kmod [armhf], linux-base", required, "arm64"),
         )
         self.assertEqual(
             [],
-            MODULE.missing_dependencies("kmod [amd64], linux-base [linux-any]", required, "amd64"),
+            MODULE.missing_dependencies("kmod [arm64], linux-base [linux-any]", required, "arm64"),
         )
         self.assertEqual(
             [],
-            MODULE.missing_dependencies("kmod [!arm64], linux-base", required, "amd64"),
+            MODULE.missing_dependencies("kmod [!armhf], linux-base", required, "arm64"),
         )
         self.assertEqual(
             ["kmod"],
-            MODULE.missing_dependencies("kmod [!amd64], linux-base", required, "amd64"),
+            MODULE.missing_dependencies("kmod [!arm64], linux-base", required, "arm64"),
         )
 
     def test_cli_reports_missing_names(self):
         import subprocess
 
         result = subprocess.run(
-            ["python3", str(ROOT / "tools/deb_dependencies.py"), "amd64", "notkmod", "kmod"],
+            ["python3", str(ROOT / "tools/deb_dependencies.py"), "arm64", "notkmod", "kmod"],
             capture_output=True,
             text=True,
         )

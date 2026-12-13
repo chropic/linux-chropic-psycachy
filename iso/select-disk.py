@@ -1,6 +1,5 @@
 #!/usr/bin/env python3
 """Require an explicit, confirmed disk before Subiquity configures storage."""
-import argparse
 from collections import Counter
 import json
 import importlib.util
@@ -22,7 +21,6 @@ MODE_FILE = Path("/run/psycachy/activation-mode.json")
 LUKS_KEY_FILE = Path("/run/psycachy-luks-key")
 ARM64_KERNEL_PIN = Path("/cdrom/psycachy/config/arm64-iso-kernel.json")
 ARM64_HELPER_DIR = Path("/cdrom/psycachy/helpers")
-AMD64_KERNEL_PIN = ARM64_HELPER_DIR / "amd64-kernel-pin.json"
 
 
 def command(*args):
@@ -130,7 +128,7 @@ def write_luks_key(base, path=LUKS_KEY_FILE):
     return path
 
 
-def configure(config, serial, keyfile=None):
+def configure(config, serial, keyfile):
     if not SERIAL.fullmatch(serial) or not config.is_file() or config.is_symlink():
         raise ValueError("unsafe disk serial or autoinstall configuration")
     document = yaml.safe_load(config.read_text())
@@ -140,14 +138,11 @@ def configure(config, serial, keyfile=None):
     if not isinstance(section, dict) or section.get("version") != 1:
         raise ValueError("unexpected autoinstall version")
     section["interactive-sections"] = INTERACTIVE
-    if keyfile is None:
-        section["storage"] = {"layout": {"name": "direct", "match": {"serial": serial}}}
-    else:
-        section["storage"] = {"version": 1, "config": [
+    section["storage"] = {"version": 1, "config": [
             {"id": "root-disk", "type": "disk", "ptable": "gpt", "serial": serial,
-             "wipe": "superblock-recursive", "grub_device": True},
+             "wipe": "superblock-recursive"},
             {"id": "efi-partition", "type": "partition", "device": "root-disk",
-             "number": 1, "size": "1G", "flag": "boot"},
+             "number": 1, "size": "1G", "flag": "boot", "grub_device": True},
             {"id": "boot-partition", "type": "partition", "device": "root-disk",
              "number": 2, "size": "2G"},
             {"id": "root-partition", "type": "partition", "device": "root-disk",
@@ -163,7 +158,7 @@ def configure(config, serial, keyfile=None):
             {"id": "root-mount", "type": "mount", "path": "/", "device": "root-format"},
             {"id": "boot-mount", "type": "mount", "path": "/boot", "device": "boot-format"},
             {"id": "efi-mount", "type": "mount", "path": "/boot/efi", "device": "efi-format"},
-        ]}
+    ]}
     with tempfile.NamedTemporaryFile("w", dir=config.parent, delete=False) as output:
         try:
             yaml.safe_dump(document, output, sort_keys=False)
@@ -247,8 +242,7 @@ def write_activation_mode(path, record):
             os.unlink(temporary)
 
 
-def choose_disk(base, disks, pin_path=None, mode_path=MODE_FILE, backup_root=None, *,
-                encrypted=False, legacy_amd64=False):
+def choose_disk(base, disks, pin_path=None, mode_path=MODE_FILE, backup_root=None):
     items = []
     for disk in disks:
         items.extend(["FALSE", disk["path"], disk["model"], disk["serial"],
@@ -265,23 +259,21 @@ def choose_disk(base, disks, pin_path=None, mode_path=MODE_FILE, backup_root=Non
         verifier_root = backup_root if backup_root is not None else pin_path.parent
         mode_record = select_activation_mode(base, selected, pin_path, verifier_root)
     layout = (" It will use unencrypted 1 GiB EFI and 2 GiB /boot partitions,"
-              " and passphrase-encrypted Btrfs for Ubuntu.") if encrypted else ""
+              " and passphrase-encrypted Btrfs for Ubuntu.")
     result, answer = dialog(base, ["--entry", "--modal", "--width=650", "--title=Confirm disk erasure",
         f"--text=All data on {selected['path']} ({selected['serial']}) will be erased.{layout} Type ERASE to continue."])
     if result != 0 or answer != "ERASE":
         raise ValueError("disk erasure was not confirmed")
-    if legacy_amd64:
-        return selected
     if mode_record is None:
         raise ValueError("an explicit first-install/replacement decision is required before erasure")
     write_activation_mode(mode_path, mode_record)
     return selected
 
 
-def main(*, arm64=False, legacy_amd64=False):
+def main():
     if os.geteuid() != 0 or not Path("/sys/firmware/efi").is_dir():
         raise ValueError("root and UEFI boot are required")
-    if arm64 and not all(shutil.which(tool) for tool in ("cryptsetup", "mkfs.btrfs")):
+    if not all(shutil.which(tool) for tool in ("cryptsetup", "mkfs.btrfs")):
         raise ValueError("the ARM64 live environment lacks cryptsetup or mkfs.btrfs")
     subprocess.run(["udevadm", "settle", "--timeout=15"], check=True)
     disks = discover()
@@ -290,30 +282,20 @@ def main(*, arm64=False, legacy_amd64=False):
     base = desktop_command()
     # The installer opens its loading window during early commands.
     time.sleep(5)
-    if legacy_amd64:
-        selected = choose_disk(base, disks, legacy_amd64=True)
-    else:
-        pin = ARM64_KERNEL_PIN if arm64 else AMD64_KERNEL_PIN
-        selected = choose_disk(base, disks, pin, backup_root=ARM64_HELPER_DIR, encrypted=arm64)
+    selected = choose_disk(base, disks, ARM64_KERNEL_PIN, backup_root=ARM64_HELPER_DIR)
     if not any(disk["path"] == selected["path"] and disk["serial"] == selected["serial"] for disk in discover()):
         raise ValueError("the selected disk changed or became unavailable")
-    keyfile = write_luks_key(base) if arm64 else None
+    keyfile = write_luks_key(base)
     try:
         configure(Path("/autoinstall.yaml"), selected["serial"], keyfile)
     except BaseException:
-        if keyfile is not None:
-            keyfile.unlink(missing_ok=True)
+        keyfile.unlink(missing_ok=True)
         raise
     print("PsyCachy disk selection confirmed.")
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description=__doc__)
-    modes = parser.add_mutually_exclusive_group()
-    modes.add_argument("--arm64", action="store_true", help="use the SP12 encrypted layout")
-    modes.add_argument("--legacy-amd64", action="store_true", help="use the legacy AMD64 installer")
-    args = parser.parse_args()
     try:
-        main(arm64=args.arm64, legacy_amd64=args.legacy_amd64)
+        main()
     except (OSError, ValueError, KeyError, subprocess.SubprocessError, yaml.YAMLError) as error:
         raise SystemExit(f"PsyCachy disk selection: {error}") from error

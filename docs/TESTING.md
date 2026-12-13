@@ -1,9 +1,12 @@
 # SP12 qualification and public release
 
-**Status: hold.** The public source suite has passed. A previous image and
-kernel build do not qualify the changed encrypted installer. The rear camera
-has not demonstrated usable scene detail on the candidate, and the camera/ADC
-trial has not been confirmed running. Physical testing is paused.
+**Status: corrected installer source; exact-image qualification remains.**
+A physical install completed and booted after three fixes were applied at
+runtime: Subiquity needs the EFI partition marked as its UEFI boot device,
+the target initramfs uses dracut's `lsinitrd` listing format, and the SP12
+GRUB entry needs `cma=128M`. The source now contains all three fixes. Because
+the successful install used runtime repairs rather than an ISO rebuilt from
+this corrected source, that exact ISO still needs qualification.
 
 ## 1. Qualify the exact inputs
 
@@ -37,11 +40,6 @@ trial has not been confirmed running. Physical testing is paused.
   sudo cryptsetup status cryptroot
   ```
 
-- Qualify FIDO2 separately after a successful passphrase boot. The shipped
-  passphrase initramfs does not prove early-boot FIDO2. Test a separate
-  systemd-based initramfs with USB/HID and FIDO2 support, the enrolled key
-  present and absent, and the passphrase recovery path. Evaluate boot-chain
-  authentication before relying on a token with unencrypted boot partitions.
 - Generic ARM64 QEMU can exercise generic controls, but the Surface-specific
   build has hit a PSCI/SMC startup failure there. Record any emulation gap;
   do not use a VM pass as physical qualification.
@@ -62,13 +60,12 @@ trial has not been confirmed running. Physical testing is paused.
   video decode, charging and USB-C behavior, touch/stylus, and storage I/O.
   Resolve or document the impact and disposition of remaining runtime issues.
 - Only after approval and verified backup, test the exact encrypted image on
-  the dedicated Linux disk: Try, install, media-free default boot, second boot,
-  fallback, and recovery. Verify optional token unlock and passphrase fallback
-  separately.
+  disposable storage: Try, install, media-free boot, second boot, fallback,
+  and passphrase recovery.
 
 ## 4. Public release decision
 
-Keep a release on hold until the exact intended artifact passes the relevant
+Do not release an image until the exact intended artifact passes the relevant
 checks above and an independent review accepts the evidence. A public
 source-only update does not authorize a binary release. Review the license,
 attribution, and redistribution rights of every included patch, package,
